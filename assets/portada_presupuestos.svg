@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#07111f"/>
+      <stop offset=".62" stop-color="#0d2033"/>
+      <stop offset="1" stop-color="#0d342f"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#32bdad"/>
+      <stop offset="1" stop-color="#2583d0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1080" height="1080" fill="url(#bg)"/>
+  <circle cx="850" cy="190" r="260" fill="#1f75c7" fill-opacity=".08"/>
+  <circle cx="850" cy="190" r="180" fill="none" stroke="#31b6a9" stroke-opacity=".16" stroke-width="12"/>
+  <rect x="90" y="120" width="900" height="840" rx="72" fill="#ffffff" fill-opacity=".035" stroke="#ffffff" stroke-opacity=".09" stroke-width="3"/>
+  <rect x="160" y="175" width="760" height="730" rx="44" fill="#f7fafc"/>
+  <rect x="160" y="175" width="760" height="150" rx="44" fill="url(#blue)"/>
+  <rect x="160" y="275" width="760" height="50" fill="#2583d0"/>
+  <text x="540" y="265" text-anchor="middle" font-family="Arial, sans-serif" font-size="128" font-weight="900" fill="#ffffff">PO</text>
+  <text x="540" y="405" text-anchor="middle" font-family="Arial, sans-serif" font-size="52" font-weight="800" fill="#10243a">PRESUPUESTOS</text>
+  <text x="540" y="458" text-anchor="middle" font-family="Arial, sans-serif" font-size="52" font-weight="800" fill="#1f75c7">DE OBRA</text>
+  <text x="540" y="558" text-anchor="middle" font-family="Arial, sans-serif" font-size="31" font-weight="700" fill="#1d7f72">BUILD SMARTER.</text>
+  <text x="540" y="602" text-anchor="middle" font-family="Arial, sans-serif" font-size="31" font-weight="700" fill="#1d7f72">QUOTE FASTER.</text>
+  <text x="540" y="646" text-anchor="middle" font-family="Arial, sans-serif" font-size="31" font-weight="700" fill="#1d7f72">GROW WITH CONFIDENCE.</text>
+  <path d="M230 728h620M230 786h620M230 844h420" stroke="#91a4b4" stroke-width="18" stroke-linecap="round"/>
+  <rect x="780" y="815" width="70" height="55" rx="10" fill="#31b6a9"/>
+  <text x="540" y="990" text-anchor="middle" font-family="Arial, sans-serif" font-size="24" fill="#a9bfcb" letter-spacing="5">ARQUITECTO PROTOTYPE</text>
+</svg>

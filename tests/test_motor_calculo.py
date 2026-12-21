@@ -1,6 +1,7 @@
 import unittest
 
 from motor_calculo import calcular_arquitecto, calcular_maestro
+from presupuesto_architecto import Concepto, PresupuestoArquitecto
 
 
 class MotorCalculoTests(unittest.TestCase):
@@ -38,6 +39,84 @@ class MotorCalculoTests(unittest.TestCase):
         for datos in ({"largo": -1}, {"alto": "abc"}, {"pago_peon": "nan"}, {"pct_iva": 101}):
             with self.subTest(datos=datos), self.assertRaises(ValueError):
                 calcular_arquitecto(datos)
+
+
+class PresupuestoArquitectoTests(unittest.TestCase):
+    def test_calcula_partidas_materiales_mano_obra_extra_utilidad_e_iva(self):
+        concepto = Concepto(
+            id="muro-block",
+            nombre="Muro de block",
+            unidad="m2",
+            cantidad_base=1,
+            materiales=[
+                {"nombre": "Block", "unidad": "pieza", "cantidad": 12.5, "precio_unitario": 15},
+                {"nombre": "Cemento", "unidad": "saco", "cantidad": 0.22, "precio_unitario": 220},
+            ],
+            mano_obra=[
+                {"nombre": "Albanil", "unidad": "jor", "cantidad": 0.15, "precio_unitario": 500},
+            ],
+            gastos_extra=[
+                {"nombre": "Flete", "unidad": "global", "cantidad": 1, "precio_unitario": 100},
+            ],
+        )
+        presupuesto = PresupuestoArquitecto(
+            cliente="Cliente Ejemplo",
+            obra="Casa residencial",
+            ubicacion="Centro",
+            conceptos=[concepto],
+            partidas=[{"concepto_id": "muro-block", "cantidad": 20}],
+            utilidad_porcentaje=10,
+            iva_porcentaje=16,
+        )
+
+        r = presupuesto.calcular()
+        costo_m2 = 12.5 * 15 + 0.22 * 220 + 0.15 * 500 + 100
+        self.assertEqual(r["subtotal"], round(costo_m2 * 20, 2))
+        self.assertEqual(r["utilidad"], round(r["subtotal"] * 0.10, 2))
+        self.assertEqual(r["base_iva"], round(r["subtotal"] + r["utilidad"], 2))
+        self.assertEqual(r["iva"], round(r["base_iva"] * 0.16, 2))
+        self.assertEqual(r["total"], round(r["base_iva"] + r["iva"], 2))
+        self.assertEqual(r["partidas"][0]["cantidad"], 20)
+        self.assertEqual(r["partidas"][0]["partida"], "Muro de block")
+
+    def test_acepta_tabuladores_serializados_reutilizables(self):
+        presupuesto = PresupuestoArquitecto(
+            cliente="Cliente",
+            obra="Obra",
+            conceptos=[{
+                "id": "piso",
+                "nombre": "Piso",
+                "unidad": "m2",
+                "cantidad_base": 1,
+                "materiales": [{
+                    "nombre": "Concreto",
+                    "unidad": "m3",
+                    "cantidad": 0.05,
+                    "precio_unitario": 2500,
+                }],
+            }],
+            partidas=[{"concepto_id": "piso", "cantidad": 100}],
+        )
+
+        copia = PresupuestoArquitecto(**presupuesto.to_dict())
+        self.assertEqual(copia.calcular()["subtotal"], 12500)
+
+    def test_rechaza_conceptos_repetidos_o_partidas_desconocidas(self):
+        concepto = Concepto("banos", "Remodelacion", "pieza")
+        with self.assertRaises(ValueError):
+            PresupuestoArquitecto(
+                cliente="C",
+                obra="O",
+                conceptos=[concepto, concepto],
+                partidas=[],
+            )
+        with self.assertRaises(ValueError):
+            PresupuestoArquitecto(
+                cliente="C",
+                obra="O",
+                conceptos=[concepto],
+                partidas=[{"concepto_id": "otro", "cantidad": 1}],
+            ).calcular()
 
 
 if __name__ == "__main__":

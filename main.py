@@ -1,29 +1,31 @@
-"""Punto de entrada de la app Kivy Presupuestos de Obra."""
+"""Aplicacion Arquitecto para calcular, configurar y presentar presupuestos."""
+
 import json
 import os
 from datetime import datetime
 
 from kivy.app import App
+from kivy.core.window import Window
 from kivy.metrics import dp
 from kivy.uix.button import Button
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
-from kivy.uix.screenmanager import Screen, ScreenManager
 from kivy.uix.scrollview import ScrollView
+from kivy.uix.screenmanager import Screen, ScreenManager
 from kivy.uix.textinput import TextInput
-from kivy.core.window import Window
 
-from motor_calculo import calcular_arquitecto, calcular_maestro
+from presupuesto_architecto import Concepto, PresupuestoArquitecto
 
 
 FONDO = (0.055, 0.075, 0.11, 1)
 PANEL = (0.11, 0.15, 0.21, 1)
 ACENTO = (0.12, 0.55, 0.84, 1)
+VERDE = (0.16, 0.42, 0.34, 1)
 TEXTO = (0.94, 0.96, 0.98, 1)
 
 
 def boton(texto, accion, color=ACENTO, alto=dp(48)):
-    b = Button(
+    widget = Button(
         text=texto,
         size_hint_y=None,
         height=alto,
@@ -32,12 +34,12 @@ def boton(texto, accion, color=ACENTO, alto=dp(48)):
         color=TEXTO,
         font_size="16sp",
     )
-    b.bind(on_release=accion)
-    return b
+    widget.bind(on_release=accion)
+    return widget
 
 
 def etiqueta(texto, alto=dp(34), tamano="15sp", color=TEXTO):
-    label = Label(
+    widget = Label(
         text=texto,
         size_hint_y=None,
         height=alto,
@@ -47,45 +49,162 @@ def etiqueta(texto, alto=dp(34), tamano="15sp", color=TEXTO):
         valign="middle",
         text_size=(None, None),
     )
-    label.bind(width=lambda widget, width: setattr(widget, "text_size", (width, widget.height)))
-    return label
+    widget.bind(width=lambda obj, width: setattr(obj, "text_size", (width, obj.height)))
+    return widget
+
+
+def concepto_default(indice=1):
+    return Concepto(
+        id=f"concepto-{indice}",
+        nombre=f"Concepto {indice}",
+        unidad="m2",
+        cantidad_base=1,
+        materiales=[],
+        mano_obra=[],
+        equipo=[],
+        gastos_extra=[],
+        descripcion="",
+    )
+
+
+CATALOGO_INICIAL = [
+    Concepto(
+        id="muro-block",
+        nombre="Muro de block",
+        unidad="m2",
+        cantidad_base=1,
+        materiales=[
+            {"nombre": "Block", "unidad": "pieza", "cantidad": 12.5, "precio_unitario": 15},
+            {"nombre": "Cemento", "unidad": "saco", "cantidad": 0.22, "precio_unitario": 220},
+            {"nombre": "Arena", "unidad": "m3", "cantidad": 0.025, "precio_unitario": 600},
+        ],
+        mano_obra=[
+            {"nombre": "Albanil", "unidad": "jor", "cantidad": 0.15, "precio_unitario": 500},
+            {"nombre": "Ayudante", "unidad": "jor", "cantidad": 0.15, "precio_unitario": 350},
+        ],
+        gastos_extra=[
+            {"nombre": "Flete", "unidad": "global", "cantidad": 1, "precio_unitario": 100},
+        ],
+        descripcion="Levantar muro con block y acabados basicos.",
+    ),
+    Concepto(
+        id="piso-firme",
+        nombre="Piso firme",
+        unidad="m2",
+        cantidad_base=1,
+        materiales=[
+            {"nombre": "Concreto", "unidad": "m3", "cantidad": 0.08, "precio_unitario": 2500},
+            {"nombre": "Acero", "unidad": "kg", "cantidad": 2, "precio_unitario": 27},
+        ],
+        mano_obra=[
+            {"nombre": "Cuadrilla", "unidad": "jor", "cantidad": 0.12, "precio_unitario": 1200},
+        ],
+        gastos_extra=[],
+        descripcion="Piso firme estructural sin acabado.",
+    ),
+]
 
 
 class PresupuestosApp(App):
-    title = "Presupuestos de Obra"
+    title = "Presupuestos Arquitecto"
 
     def build(self):
         Window.clearcolor = FONDO
-        self.records_path = os.path.join(self.user_data_dir, "presupuestos.json")
-        self.preferences_path = os.path.join(self.user_data_dir, "preferencias.json")
+        Window.bind(on_keyboard=self._handle_keyboard)
+        self.catalogo_path = os.path.join(self.user_data_dir, "catalogo_arquitecto.json")
+        self.records_path = os.path.join(self.user_data_dir, "presupuestos_arquitecto.json")
+        self.branding_path = os.path.join(self.user_data_dir, "membrete_arquitecto.json")
+        self.catalogo = self._cargar_catalogo()
         self.records = self._load_json(self.records_path, [])
-        self.preferences = self._load_json(self.preferences_path, {})
-        self.version = "maestro"
+        self.branding = self._load_json(self.branding_path, {
+            "empresa": "",
+            "telefono": "",
+            "email": "",
+            "elaborado": "",
+            "moneda": "MXN",
+            "color": "#1F4E79",
+            "notas": "La cotizacion tiene una vigencia de 15 dias.",
+        })
+        self.work_inputs = {}
+        self.config_inputs = {}
+        self.selected_concept_index = 0
         self.latest = None
-        self.inputs = {}
 
         self.sm = ScreenManager()
-        self.sm.add_widget(self._home_screen())
-        self.sm.add_widget(self._form_screen())
-        self.sm.add_widget(self._result_screen())
+        self.sm.add_widget(self._inicio_screen())
+        self.sm.add_widget(self._config_screen())
+        self.sm.add_widget(self._work_screen())
+        self.sm.add_widget(self._quote_screen())
         self.sm.add_widget(self._history_screen())
         return self.sm
+
+    def _handle_keyboard(self, _window, key, *_args):
+        if key != 27:
+            return False
+        if self.sm.current == "inicio":
+            return False
+        if self.sm.current == "configuracion":
+            self.sm.current = "inicio"
+        elif self.sm.current in ("trabajo", "cotizacion", "historial"):
+            self.sm.current = "inicio"
+        return True
+
+    def on_pause(self):
+        return True
+
+    def on_resume(self):
+        return None
 
     @staticmethod
     def _load_json(path, default):
         try:
-            with open(path, "r", encoding="utf-8") as f:
-                return json.load(f)
+            with open(path, "r", encoding="utf-8") as archivo:
+                return json.load(archivo)
         except (OSError, ValueError):
             return default
 
     @staticmethod
     def _save_json(path, value):
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        temp = path + ".tmp"
-        with open(temp, "w", encoding="utf-8") as f:
-            json.dump(value, f, ensure_ascii=False, indent=2)
-        os.replace(temp, path)
+        temporal = path + ".tmp"
+        with open(temporal, "w", encoding="utf-8") as archivo:
+            json.dump(value, archivo, ensure_ascii=False, indent=2)
+        os.replace(temporal, path)
+
+    def _cargar_catalogo(self):
+        datos = self._load_json(self.catalogo_path, None)
+        if not isinstance(datos, list) or not datos:
+            return [Concepto(**{
+                "id": concepto.id,
+                "nombre": concepto.nombre,
+                "unidad": concepto.unidad,
+                "cantidad_base": concepto.cantidad_base,
+                "descripcion": concepto.descripcion,
+                "materiales": [vars(recurso).copy() for recurso in concepto.materiales],
+                "mano_obra": [vars(recurso).copy() for recurso in concepto.mano_obra],
+                "equipo": [vars(recurso).copy() for recurso in concepto.equipo],
+                "gastos_extra": [vars(recurso).copy() for recurso in concepto.gastos_extra],
+            }) for concepto in CATALOGO_INICIAL]
+        try:
+            return [concepto if isinstance(concepto, Concepto) else Concepto(**concepto) for concepto in datos]
+        except (TypeError, ValueError):
+            return [concepto_default(1)]
+
+    def _guardar_catalogo(self):
+        datos = []
+        for concepto in self.catalogo:
+            datos.append({
+                "id": concepto.id,
+                "nombre": concepto.nombre,
+                "unidad": concepto.unidad,
+                "cantidad_base": concepto.cantidad_base,
+                "descripcion": concepto.descripcion,
+                "materiales": [vars(recurso).copy() for recurso in concepto.materiales],
+                "mano_obra": [vars(recurso).copy() for recurso in concepto.mano_obra],
+                "equipo": [vars(recurso).copy() for recurso in concepto.equipo],
+                "gastos_extra": [vars(recurso).copy() for recurso in concepto.gastos_extra],
+            })
+        self._save_json(self.catalogo_path, datos)
 
     def _page(self, name):
         screen = Screen(name=name)
@@ -97,74 +216,231 @@ class PresupuestosApp(App):
         screen.content = layout
         return screen
 
-    def _home_screen(self):
+    def _inicio_screen(self):
         screen = self._page("inicio")
         layout = screen.content
-        layout.add_widget(etiqueta("PRESUPUESTOS DE OBRA", dp(68), "24sp"))
-        layout.add_widget(etiqueta("Prototipo · funciona sin conexión", dp(38), "15sp", (0.72, 0.8, 0.9, 1)))
+        layout.add_widget(etiqueta("PRESUPUESTOS ARQUITECTO", dp(68), "24sp"))
         layout.add_widget(etiqueta(
-            "Calcula materiales, costo total y mano de obra. Guarda tus presupuestos localmente.",
-            dp(76), "16sp",
+            "Configura tu catalogo una vez y crea cotizaciones con calculo automatico.",
+            dp(78), "16sp",
         ))
-        layout.add_widget(boton("MAESTRO · sencillo", lambda *_: self.open_form("maestro")))
-        layout.add_widget(etiqueta("Cálculo de materiales, precios unitarios y ganancia neta.", dp(58), "14sp", (0.72, 0.8, 0.9, 1)))
-        layout.add_widget(boton("ARQUITECTO PRO", lambda *_: self.open_form("arquitecto"), color=(0.16, 0.42, 0.34, 1)))
-        layout.add_widget(etiqueta("Incluye utilidad sobre costo total, IVA, cliente y obra.", dp(58), "14sp", (0.72, 0.8, 0.9, 1)))
-        layout.add_widget(boton("Presupuestos guardados", self.show_history, color=PANEL))
+        layout.add_widget(boton("CONFIGURACION Y CONCEPTOS", self.open_config, color=VERDE))
         layout.add_widget(etiqueta(
-            "Las cantidades son estimaciones editables; verifica especificaciones y precios de tu zona.",
-            dp(90), "13sp", (0.95, 0.78, 0.44, 1),
+            "Empresa, membrete, materiales, mano de obra, equipo y gastos extra.",
+            dp(62), "14sp", (0.72, 0.8, 0.9, 1),
+        ))
+        layout.add_widget(boton("NUEVO PRESUPUESTO", self.open_work))
+        layout.add_widget(boton("PRESUPUESTOS GUARDADOS", self.show_history, color=PANEL))
+        layout.add_widget(etiqueta(
+            "Primera version: calculo local sin licencia ni servicios externos.",
+            dp(64), "13sp", (0.95, 0.78, 0.44, 1),
         ))
         return screen
 
-    def _form_screen(self):
-        screen = self._page("formulario")
-        self.form_layout = screen.content
+    def _config_screen(self):
+        screen = self._page("configuracion")
+        self.config_layout = screen.content
+        self.render_config()
         return screen
 
-    def open_form(self, version):
-        self.version = version
-        layout = self.form_layout
+    def open_config(self, *_):
+        self.render_config()
+        self.sm.current = "configuracion"
+
+    def _campo(self, layout, titulo, clave, default="", numerico=False, multiline=False):
+        layout.add_widget(etiqueta(titulo, dp(28), "14sp"))
+        entrada = TextInput(
+            text=str(default),
+            multiline=multiline,
+            size_hint_y=None,
+            height=dp(112 if multiline else 46),
+            padding=(dp(10), dp(12)),
+            font_size="16sp",
+            foreground_color=(0.08, 0.1, 0.14, 1),
+            background_color=(0.93, 0.95, 0.97, 1),
+        )
+        if numerico:
+            entrada.input_filter = "float"
+        self.config_inputs[clave] = entrada
+        layout.add_widget(entrada)
+
+    def render_config(self):
+        layout = self.config_layout
         layout.clear_widgets()
-        nombre = "ARQUITECTO PRO" if version == "arquitecto" else "MAESTRO"
-        layout.add_widget(etiqueta(nombre, dp(52), "22sp"))
-        
-        # Medidas
-        layout.add_widget(etiqueta("MEDIDAS DE LA BARDA", dp(32), "15sp", (0.5, 0.76, 0.95, 1)))
-        pref = self._best_preferences(version)
-        fields = [
-            ("largo", "Largo de la barda (m)", "10"),
-            ("alto", "Altura (m)", "2.5" if version == "arquitecto" else "2"),
-            ("pago_peon", "Pago diario por peón (MXN)", pref.get("pago_peon", "400" if version == "arquitecto" else "350")),
-            ("cobro_m2", "Cobro mano de obra por m² (MXN)", pref.get("cobro_m2", "380" if version == "arquitecto" else "300")),
-        ]
-        
-        # Precios unitarios
-        layout.add_widget(etiqueta("PRECIOS UNITARIOS DE MATERIALES (MXN)", dp(32), "15sp", (0.5, 0.76, 0.95, 1)))
-        fields += [
-            ("precio_block", "Precio por pieza de block", "15"),
-            ("precio_cemento", "Precio por saco de cemento", "220"),
-            ("precio_arena", "Precio por m³ de arena", "600"),
-            ("precio_varilla", "Precio por tramo de varilla 3/8", "120"),
-            ("precio_alambre", "Precio por kg de alambre recocido", "35"),
-        ]
+        self.config_inputs = {}
+        layout.add_widget(etiqueta("CONFIGURACION DEL ARCHIVO", dp(52), "21sp"))
 
-        # Datos extra para versión Arquitecto
-        if version == "arquitecto":
-            layout.add_widget(etiqueta("DATOS DEL PRESUPUESTO", dp(32), "15sp", (0.5, 0.76, 0.95, 1)))
-            fields += [
-                ("cliente", "Cliente", ""),
-                ("obra", "Nombre de la obra", "Barda perimetral"),
-                ("elaboro", "Elaboró", ""),
-                ("pct_utilidad", "Utilidad (%)", "15"),
-                ("pct_iva", "IVA (%)", "16"),
-            ]
+        self._campo(layout, "Nombre de empresa", "empresa", self.branding.get("empresa", ""))
+        self._campo(layout, "Telefono", "telefono", self.branding.get("telefono", ""))
+        self._campo(layout, "Correo", "email", self.branding.get("email", ""))
+        self._campo(layout, "Elaborado por", "elaborado", self.branding.get("elaborado", ""))
+        self._campo(layout, "Moneda", "moneda", self.branding.get("moneda", "MXN"))
+        self._campo(layout, "Color del membrete (hex)", "color", self.branding.get("color", "#1F4E79"))
+        self._campo(
+            layout,
+            "Notas y condiciones",
+            "notas",
+            self.branding.get("notas", "La cotizacion tiene una vigencia de 15 dias."),
+            multiline=True,
+        )
+        layout.add_widget(boton("GUARDAR MEMBRETE", self.save_branding, color=VERDE))
 
-        self.inputs = {}
-        for key, title, default in fields:
-            layout.add_widget(etiqueta(title, dp(28), "14sp"))
-            entry = TextInput(
-                text=str(default),
+        layout.add_widget(etiqueta("TABULADORES DE CONCEPTOS", dp(42), "18sp"))
+        for indice, concepto in enumerate(self.catalogo):
+            layout.add_widget(boton(
+                f"{indice + 1}. {concepto.nombre}  |  {concepto.unidad}",
+                lambda *_args, i=indice: self.edit_concept(i),
+                color=PANEL,
+            ))
+        layout.add_widget(boton("NUEVO CONCEPTO", self.new_concept))
+
+        if self.catalogo:
+            indice = min(self.selected_concept_index, len(self.catalogo) - 1)
+            self.selected_concept_index = indice
+            concepto = self.catalogo[indice]
+            layout.add_widget(etiqueta(f"EDITAR: {concepto.nombre}", dp(42), "18sp"))
+            self._campo(layout, "Identificador", "concepto_id", concepto.id)
+            self._campo(layout, "Nombre del concepto", "concepto_nombre", concepto.nombre)
+            self._campo(layout, "Unidad", "concepto_unidad", concepto.unidad)
+            self._campo(layout, "Cantidad base", "concepto_base", concepto.cantidad_base, numerico=True)
+            self._campo(layout, "Descripcion", "concepto_descripcion", concepto.descripcion)
+            self._campo(
+                layout,
+                "Materiales\nnombre | unidad | cantidad | precio",
+                "materiales",
+                self._recursos_texto(concepto.materiales),
+                multiline=True,
+            )
+            self._campo(
+                layout,
+                "Mano de obra\nnombre | unidad | cantidad | precio",
+                "mano_obra",
+                self._recursos_texto(concepto.mano_obra),
+                multiline=True,
+            )
+            self._campo(
+                layout,
+                "Equipo\nnombre | unidad | cantidad | precio",
+                "equipo",
+                self._recursos_texto(concepto.equipo),
+                multiline=True,
+            )
+            self._campo(
+                layout,
+                "Gastos extra\nnombre | unidad | cantidad | precio",
+                "gastos_extra",
+                self._recursos_texto(concepto.gastos_extra),
+                multiline=True,
+            )
+            layout.add_widget(boton("GUARDAR CONCEPTO", self.save_concept, color=VERDE))
+            if len(self.catalogo) > 1:
+                layout.add_widget(boton("ELIMINAR CONCEPTO", self.delete_concept, color=(0.58, 0.16, 0.16, 1)))
+
+        layout.add_widget(boton("Volver al inicio", lambda *_: setattr(self.sm, "current", "inicio"), color=PANEL))
+
+    def edit_concept(self, indice):
+        self.selected_concept_index = indice
+        self.render_config()
+
+    def new_concept(self, *_):
+        self.catalogo.append(concepto_default(len(self.catalogo) + 1))
+        self.selected_concept_index = len(self.catalogo) - 1
+        self._guardar_catalogo()
+        self.render_config()
+
+    @staticmethod
+    def _recursos_texto(recursos):
+        return "\n".join(
+            f"{recurso.nombre}|{recurso.unidad}|{recurso.cantidad:g}|{recurso.precio_unitario:g}"
+            for recurso in recursos
+        )
+
+    def _parsear_recursos(self, clave):
+        resultado = []
+        for linea in self.config_inputs[clave].text.splitlines():
+            linea = linea.strip()
+            if not linea:
+                continue
+            partes = [parte.strip() for parte in linea.split("|")]
+            if len(partes) != 4:
+                raise ValueError(f"Cada linea de {clave.replace('_', ' ')} debe tener 4 campos.")
+            resultado.append({
+                "nombre": partes[0],
+                "unidad": partes[1],
+                "cantidad": float(partes[2]),
+                "precio_unitario": float(partes[3]),
+            })
+        return resultado
+
+    def save_branding(self, *_):
+        try:
+            self.branding = {
+                clave: entrada.text.strip()
+                for clave, entrada in self.config_inputs.items()
+                if clave in ("empresa", "telefono", "email", "elaborado", "moneda", "color", "notas")
+            }
+            self._save_json(self.branding_path, self.branding)
+            self._show_message("Membrete guardado.")
+        except Exception as exc:
+            self._show_message(str(exc))
+
+    def save_concept(self, *_):
+        try:
+            concepto = Concepto(
+                id=self.config_inputs["concepto_id"].text,
+                nombre=self.config_inputs["concepto_nombre"].text,
+                unidad=self.config_inputs["concepto_unidad"].text,
+                cantidad_base=self.config_inputs["concepto_base"].text,
+                descripcion=self.config_inputs["concepto_descripcion"].text,
+                materiales=self._parsear_recursos("materiales"),
+                mano_obra=self._parsear_recursos("mano_obra"),
+                equipo=self._parsear_recursos("equipo"),
+                gastos_extra=self._parsear_recursos("gastos_extra"),
+            )
+            ids = [item.id for item in self.catalogo]
+            ids[self.selected_concept_index] = concepto.id
+            if len(ids) != len(set(ids)):
+                raise ValueError("Los identificadores de concepto no pueden repetirse.")
+            self.catalogo[self.selected_concept_index] = concepto
+            self._guardar_catalogo()
+            self.render_config()
+            self._show_message("Concepto y tabulador guardados.")
+        except (TypeError, ValueError) as exc:
+            self._show_message(str(exc))
+
+    def delete_concept(self, *_):
+        if len(self.catalogo) <= 1:
+            self._show_message("Debe quedar al menos un concepto.")
+            return
+        del self.catalogo[self.selected_concept_index]
+        self.selected_concept_index = max(0, self.selected_concept_index - 1)
+        self._guardar_catalogo()
+        self.render_config()
+
+    def _work_screen(self):
+        screen = self._page("trabajo")
+        self.work_layout = screen.content
+        return screen
+
+    def open_work(self, *_):
+        layout = self.work_layout
+        layout.clear_widgets()
+        self.work_inputs = {}
+        layout.add_widget(etiqueta("DATOS DEL PRESUPUESTO", dp(52), "21sp"))
+
+        campos = [
+            ("cliente", "Cliente", ""),
+            ("obra", "Nombre de la obra", ""),
+            ("ubicacion", "Ubicacion", ""),
+            ("folio", "Folio", datetime.now().strftime("%Y%m%d-001")),
+            ("elaborado", "Elaborado por", self.branding.get("elaborado", "")),
+            ("utilidad_porcentaje", "Utilidad (%)", "15"),
+            ("iva_porcentaje", "IVA (%)", "16"),
+        ]
+        for clave, titulo, valor in campos:
+            layout.add_widget(etiqueta(titulo, dp(28), "14sp"))
+            entrada = TextInput(
+                text=str(valor),
                 multiline=False,
                 size_hint_y=None,
                 height=dp(46),
@@ -173,104 +449,131 @@ class PresupuestosApp(App):
                 foreground_color=(0.08, 0.1, 0.14, 1),
                 background_color=(0.93, 0.95, 0.97, 1),
             )
-            if key not in ("cliente", "obra", "elaboro"):
-                entry.input_filter = "float"
-            self.inputs[key] = entry
-            layout.add_widget(entry)
+            if clave in ("utilidad_porcentaje", "iva_porcentaje"):
+                entrada.input_filter = "float"
+            self.work_inputs[clave] = entrada
+            layout.add_widget(entrada)
 
-        layout.add_widget(boton("CALCULAR PRESUPUESTO", self.calculate))
+        layout.add_widget(etiqueta("PARTIDAS", dp(42), "18sp"))
+        for concepto in self.catalogo:
+            layout.add_widget(etiqueta(
+                f"{concepto.nombre} ({concepto.unidad})",
+                dp(30),
+                "15sp",
+                (0.5, 0.76, 0.95, 1),
+            ))
+            entrada = TextInput(
+                text="0",
+                multiline=False,
+                size_hint_y=None,
+                height=dp(46),
+                padding=(dp(10), dp(12)),
+                font_size="16sp",
+                foreground_color=(0.08, 0.1, 0.14, 1),
+                background_color=(0.93, 0.95, 0.97, 1),
+            )
+            entrada.input_filter = "float"
+            self.work_inputs[f"cantidad:{concepto.id}"] = entrada
+            layout.add_widget(entrada)
+
+        layout.add_widget(boton("CALCULAR COTIZACION", self.calculate, color=VERDE))
+        layout.add_widget(boton("CONFIGURAR CONCEPTOS", self.open_config, color=PANEL))
         layout.add_widget(boton("Volver al inicio", lambda *_: setattr(self.sm, "current", "inicio"), color=PANEL))
-        self.sm.current = "formulario"
-
-    def _best_preferences(self, version):
-        data = self.preferences.get(version, {})
-        out = {}
-        for key in ("pago_peon", "cobro_m2"):
-            choices = data.get(key, {})
-            if choices:
-                out[key] = max(choices, key=lambda val: (choices[val], float(val)))
-        return out
+        self.sm.current = "trabajo"
 
     def calculate(self, *_):
-        data = {key: widget.text.strip() for key, widget in self.inputs.items()}
         try:
-            calculate = calcular_arquitecto if self.version == "arquitecto" else calcular_maestro
-            result = calculate(data)
-        except ValueError as exc:
+            partidas = []
+            for concepto in self.catalogo:
+                cantidad = float(self.work_inputs[f"cantidad:{concepto.id}"].text or 0)
+                if cantidad > 0:
+                    partidas.append({"concepto_id": concepto.id, "cantidad": cantidad})
+            presupuesto = PresupuestoArquitecto(
+                cliente=self.work_inputs["cliente"].text,
+                obra=self.work_inputs["obra"].text,
+                ubicacion=self.work_inputs["ubicacion"].text,
+                elaborado=self.work_inputs["elaborado"].text,
+                folio=self.work_inputs["folio"].text,
+                moneda=self.branding.get("moneda", "MXN"),
+                empresa=self.branding.get("empresa", ""),
+                telefono=self.branding.get("telefono", ""),
+                email=self.branding.get("email", ""),
+                color=self.branding.get("color", "#1F4E79"),
+                notas=self.branding.get("notas", ""),
+                utilidad_porcentaje=float(self.work_inputs["utilidad_porcentaje"].text),
+                iva_porcentaje=float(self.work_inputs["iva_porcentaje"].text),
+                conceptos=self.catalogo,
+                partidas=partidas,
+            )
+            if not partidas:
+                raise ValueError("Agrega al menos una partida con cantidad mayor a cero.")
+            resultado = presupuesto.calcular()
+            self.latest = {
+                "fecha": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                "presupuesto": presupuesto.to_dict(),
+                "resultado": resultado,
+            }
+            self.render_quote()
+            self.sm.current = "cotizacion"
+        except (KeyError, TypeError, ValueError) as exc:
             self._show_message(str(exc))
-            return
-        self.latest = {
-            "version": self.version,
-            "fecha": datetime.now().strftime("%Y-%m-%d %H:%M"),
-            "cliente": data.get("cliente", ""),
-            "obra": data.get("obra", ""),
-            "resultado": result,
-        }
-        self._learn_preferences(self.version, result)
-        self._save_json(self.preferences_path, self.preferences)
-        self._render_result()
-        self.sm.current = "resultado"
 
-    def _learn_preferences(self, version, result):
-        data = self.preferences.setdefault(version, {})
-        for source_key, preference_key in (("pago_peon_diario", "pago_peon"), ("cobro_m2", "cobro_m2")):
-            choices = data.setdefault(preference_key, {})
-            value = f"{result[source_key]:g}"
-            choices[value] = min(127, int(choices.get(value, 0)) + 1)
-
-    def _result_screen(self):
-        screen = self._page("resultado")
-        self.result_layout = screen.content
+    def _quote_screen(self):
+        screen = self._page("cotizacion")
+        self.quote_layout = screen.content
         return screen
 
-    def _render_result(self):
-        layout = self.result_layout
+    def render_quote(self):
+        layout = self.quote_layout
         layout.clear_widgets()
-        result = self.latest["resultado"]
-        title = "PRESUPUESTO ARQUITECTO PRO" if self.version == "arquitecto" else "PRESUPUESTO MAESTRO"
-        layout.add_widget(etiqueta(title, dp(54), "21sp"))
-        if self.latest.get("cliente"):
-            layout.add_widget(etiqueta(f"Cliente: {self.latest['cliente']}", dp(32), "15sp"))
-        if self.latest.get("obra"):
-            layout.add_widget(etiqueta(f"Obra: {self.latest['obra']}", dp(32), "15sp"))
-            
-        rows = [
-            ("Área de muro", f"{result['area_m2']:,.2f} m²"),
-            ("Block (incluye 5% merma)", f"{result['piezas_block']:,} pzas ({self._money(result['costo_block'])})"),
-            ("Cemento gris", f"{result['sacos_cemento']:,.1f} sacos ({self._money(result['costo_cemento'])})"),
-            ("Arena", f"{result['m3_arena']:,.2f} m³ ({self._money(result['costo_arena'])})"),
-            ("Varilla 3/8", f"{result['tramos_varilla']:,.1f} tramos ({self._money(result['costo_varilla'])})"),
-            ("Alambre recocido", f"{result['kg_alambre']:,.1f} kg ({self._money(result['costo_alambre'])})"),
-            ("TOTAL MATERIALES", self._money(result["costo_total_materiales"])),
-            ("Días estimados", f"{result['dias_trabajo']:,.1f}"),
-            ("Gasto peones (interno)", self._money(result["gasto_total_peones"])),
-            ("Cobro mano de obra", self._money(result["cobro_mano_obra"])),
-            ("SUBTOTAL (Mat. + M.O.)", self._money(result["costo_total_obra"])),
+        r = self.latest["resultado"]
+        layout.add_widget(etiqueta(r["empresa"] or "PRESUPUESTO DE OBRA", dp(66), "22sp"))
+        layout.add_widget(etiqueta(f"Cliente: {r['cliente']}", dp(32), "15sp"))
+        layout.add_widget(etiqueta(f"Obra: {r['obra']}", dp(32), "15sp"))
+        layout.add_widget(etiqueta(f"Ubicacion: {r['ubicacion'] or 'No indicada'}", dp(32), "15sp"))
+        layout.add_widget(etiqueta(f"Folio: {r['folio'] or 'Sin folio'}", dp(32), "15sp"))
+        layout.add_widget(etiqueta(f"Elaborado: {r['elaborado'] or 'No indicado'}", dp(32), "15sp"))
+
+        for indice, partida in enumerate(r["partidas"], 1):
+            layout.add_widget(etiqueta(
+                f"{indice}. {partida['partida']}  |  {partida['cantidad']:g} {partida['unidad']}",
+                dp(38),
+                "15sp",
+                (0.5, 0.76, 0.95, 1),
+            ))
+            layout.add_widget(etiqueta(
+                f"Materiales {self._money(partida['materiales'])}  ·  "
+                f"M.O. {self._money(partida['mano_obra'])}  ·  "
+                f"Equipo {self._money(partida['equipo'])}  ·  "
+                f"Extras {self._money(partida['gastos_extra'])}",
+                dp(40),
+                "13sp",
+            ))
+            layout.add_widget(etiqueta(
+                f"Importe: {self._money(partida['costo_total'])}",
+                dp(34),
+                "15sp",
+                (0.95, 0.78, 0.44, 1),
+            ))
+
+        filas = [
+            ("Subtotal", r["subtotal"]),
+            (f"Utilidad ({r['utilidad_porcentaje']:g}%)", r["utilidad"]),
+            ("Base gravable", r["base_iva"]),
+            (f"IVA ({r['iva_porcentaje']:g}%)", r["iva"]),
+            ("TOTAL", r["total"]),
         ]
-        
-        if self.version == "arquitecto":
-            rows.extend([
-                ("Utilidad aplicada", self._money(result["monto_utilidad"])),
-                ("IVA (separado)", self._money(result["monto_iva"])),
-                ("TOTAL CON IVA", self._money(result["total_con_iva"])),
-            ])
-        else:
-            rows.append(("Ganancia neta estimada", self._money(result["ganancia_neta"])))
+        for nombre, importe in filas:
+            layout.add_widget(etiqueta(f"{nombre}:  {self._money(importe)}", dp(38), "16sp"))
+        if r["notas"]:
+            layout.add_widget(etiqueta(r["notas"], dp(72), "13sp", (0.72, 0.8, 0.9, 1)))
+        layout.add_widget(boton("GUARDAR PRESUPUESTO", self.save_budget, color=VERDE))
+        layout.add_widget(boton("EDITAR PARTIDAS", lambda *_: self.open_work(), color=PANEL))
+        layout.add_widget(boton("INICIO", lambda *_: setattr(self.sm, "current", "inicio"), color=PANEL))
 
-        for name, value in rows:
-            layout.add_widget(etiqueta(f"{name}:  {value}", dp(34), "15sp"))
-            
-        layout.add_widget(etiqueta(
-            "Estimación orientativa. Confirma rendimientos, estructura, precios locales e impuestos.",
-            dp(72), "13sp", (0.95, 0.78, 0.44, 1),
-        ))
-        layout.add_widget(boton("GUARDAR PRESUPUESTO", self.save_budget, color=(0.16, 0.42, 0.34, 1)))
-        layout.add_widget(boton("Nuevo cálculo", lambda *_: self.open_form(self.version)))
-        layout.add_widget(boton("Inicio", lambda *_: setattr(self.sm, "current", "inicio"), color=PANEL))
-
-    @staticmethod
-    def _money(amount):
-        return f"${amount:,.2f} MXN"
+    def _money(self, amount):
+        moneda = self.latest["resultado"].get("moneda", "MXN") if self.latest else "MXN"
+        return f"${amount:,.2f} {moneda}"
 
     def save_budget(self, *_):
         if not self.latest:
@@ -290,26 +593,37 @@ class PresupuestosApp(App):
         layout.clear_widgets()
         layout.add_widget(etiqueta("PRESUPUESTOS GUARDADOS", dp(52), "21sp"))
         if not self.records:
-            layout.add_widget(etiqueta("Todavía no hay presupuestos guardados.", dp(50), "15sp"))
-        for record in self.records:
-            res = record["resultado"]
-            detail = res["total_con_iva"] if record["version"] == "arquitecto" else res["costo_total_obra"]
-            title = "ARQUITECTO PRO" if record["version"] == "arquitecto" else "MAESTRO"
+            layout.add_widget(etiqueta("Todavia no hay presupuestos guardados.", dp(50), "15sp"))
+        for registro in self.records:
+            r = registro["resultado"]
             layout.add_widget(etiqueta(
-                f"{title} · {record.get('obra') or 'Barda'} · {record['fecha']} · {self._money(detail)}",
-                dp(64), "14sp",
+                f"{registro['fecha']} · {r['obra']} · {r['cliente']} · "
+                f"${r['total']:,.2f} {r['moneda']}",
+                dp(70),
+                "14sp",
             ))
         layout.add_widget(boton("Volver", lambda *_: setattr(self.sm, "current", "inicio"), color=PANEL))
         self.sm.current = "historial"
 
-    def _show_message(self, message):
+    def _show_message(self, mensaje):
         from kivy.uix.popup import Popup
 
-        content = GridLayout(cols=1, padding=dp(12), spacing=dp(8))
-        content.add_widget(Label(text=message, color=(0.08, 0.1, 0.14, 1)))
-        popup = Popup(title="Presupuestos de Obra", content=content, size_hint=(0.85, None), height=dp(190))
-        content.add_widget(boton("Entendido", lambda *_: popup.dismiss(), alto=dp(42)))
-        popup.open()
+        contenido = GridLayout(cols=1, padding=dp(12), spacing=dp(8))
+        contenido.add_widget(Label(
+            text=str(mensaje),
+            color=(0.08, 0.1, 0.14, 1),
+            halign="center",
+            valign="middle",
+            text_size=(dp(300), None),
+        ))
+        ventana = Popup(
+            title="Presupuestos Arquitecto",
+            content=contenido,
+            size_hint=(0.85, None),
+            height=dp(210),
+        )
+        contenido.add_widget(boton("Entendido", lambda *_: ventana.dismiss(), alto=dp(42)))
+        ventana.open()
 
 
 if __name__ == "__main__":

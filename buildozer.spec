@@ -1,10 +1,12 @@
 [app]
-title = Presupuestos de Obra
+title = Presupuestos Arquitecto
 package.name = presupuestosobras
 package.domain = com.raulonso
 source.dir = .
-source.include_exts = py,kv,png,jpg
-version = 0.1.0
+source.include_exts = py,kv,png,jpg,svg
+icon.filename = assets/icono_presupuestos.png
+presplash.filename = assets/portada_presupuestos.png
+version = 0.2.0
 requirements = python3,kivy==2.3.0
 orientation = portrait
 fullscreen = 0
