@@ -46,3 +46,5 @@ La aplicacion Android puede iniciar directamente en el flujo Arquitecto:
 6. Guardar hasta 100 presupuestos en el dispositivo.
 
 El catalogo y el membrete se almacenan localmente en el directorio de datos de la app.
+
+La interfaz móvil usa paneles redondeados, una jerarquía visual más clara y el icono simplificado con las iniciales PO y un símbolo de suma.
